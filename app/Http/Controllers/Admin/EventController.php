@@ -250,16 +250,16 @@ class EventController extends Controller
                     ->with('error_message', 'Event not found.');
             }
 
-            $attendanceQuestion = $this->findAttendanceQuestion($eventId);
-
-            if (!$attendanceQuestion) {
-                return redirect('admin/' . $this->data['controller_route'] . '/registered-users/' . Helper::encoded($eventId))
-                    ->with('error_message', 'The question "Will you be attending the event?" was not found for this event.');
-            }
-
             $eventQuestions = EventQuestion::where('event_id', '=', $eventId)
                                 ->orderBy('id', 'ASC')
                                 ->get(['id', 'event_question']);
+            $attendanceQuestion = $this->findAttendanceQuestion($eventQuestions);
+
+            if (!$attendanceQuestion) {
+                return redirect('admin/' . $this->data['controller_route'] . '/registered-users/' . Helper::encoded($eventId))
+                    ->with('error_message', 'No supported attendance question was found for this event.');
+            }
+
             $questionIds = $eventQuestions->pluck('id')
                                 ->map(function ($questionId) {
                                     return (int) $questionId;
@@ -355,18 +355,20 @@ class EventController extends Controller
             return app(EventRegisteredUsersExportService::class)->download($event->title ?? 'event', $exportRows, $exportHeaders);
     }
 
-    private function findAttendanceQuestion($eventId)
+    private function findAttendanceQuestion($eventQuestions)
     {
-            $targetQuestion = $this->normalizeText('Will you be attending the event?');
-            $eventQuestions = EventQuestion::where('event_id', '=', $eventId)->get(['id', 'event_question']);
-
+            $retreatQuestion = null;
             foreach ($eventQuestions as $question) {
-                if ($this->normalizeText($question->event_question) === $targetQuestion) {
+                $normalizedQuestion = $this->normalizeText($question->event_question);
+                if ($normalizedQuestion === 'will you be attending the event') {
                     return $question;
+                }
+                if ($normalizedQuestion === 'will you be attending the retreat') {
+                    $retreatQuestion ??= $question;
                 }
             }
 
-            return null;
+            return $retreatQuestion;
     }
 
     private function normalizeText($value)
