@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Models\Core;
 use App\Models\CoreMeeting;
 use App\Models\CorePoint;
+use Illuminate\Support\Facades\DB;
 use App\Models\Notification;
 use App\Models\CoreMember;
 use App\Models\UserDevice;
@@ -269,12 +270,23 @@ class CoreMeetingController extends Controller
                                 'credited_points'   => $credited_points,
                                 'note'              => $credited_points . ' points credited for meeting organize',
                             ];
-                            CorePoint::insert($fields2);
-
-                            $opening_core_point = (int) $getCore->points;
-                            $core_new_points = ($opening_core_point + $credited_points);
-                            Core::where('id', '=', $core_id)->update(['points' => $core_new_points]);
-                            CoreMeeting::where('id', '=', $id)->update(['is_credit_point' => 1]);
+                            $credited = DB::transaction(function () use ($id, $core_id, $credited_points, $fields2, $getMeeting) {
+                                $meeting = CoreMeeting::lockForUpdate()->findOrFail($id);
+                                if ($meeting->is_credit_point || CorePoint::where('meeting_id', $id)->exists()) {
+                                    return false;
+                                }
+                                $attributes = ['core_id', 'attendance', 'quorum_percent', 'meeting_type'];
+                                abort_unless($meeting->only($attributes) === $getMeeting->only($attributes), 409);
+                                Core::lockForUpdate()->findOrFail($core_id);
+                                CorePoint::insert($fields2 + ['award_key' => "meeting:$id"]);
+                                Core::whereKey($core_id)->update(['points' => DB::raw('COALESCE(points, 0) + ' . (int) $credited_points)]);
+                                $meeting->is_credit_point = 1;
+                                $meeting->saveOrFail();
+                                return true;
+                            }, 3);
+                            if (!$credited) {
+                                return redirect()->back()->with('error_message', 'Meeting points already credited.');
+                            }
 
                             // push notification send
                                 if($core_id > 0){

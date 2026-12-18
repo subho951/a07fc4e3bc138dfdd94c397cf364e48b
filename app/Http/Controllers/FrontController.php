@@ -18,7 +18,7 @@ use App\Models\CommitteeCategory;
 use App\Models\Core;
 use App\Models\CoreMeeting;
 use App\Models\CoreMember;
-use App\Models\CorePoint;
+use App\Services\AttendancePoints;
 use App\Models\DeleteAccountRequest;
 use App\Models\EmailLog;
 use App\Models\Event;
@@ -34,7 +34,7 @@ use App\Models\Privilege;
 use App\Models\User;
 use App\Models\UserAccess;
 use App\Models\UserActivity;
-use App\Models\UserPoint;
+
 use App\Models\UserRegEvent;
 use App\Models\UserRegEventAnswer;
 use App\Models\UserDevice;
@@ -110,43 +110,10 @@ class FrontController extends Controller
                     $location = $this->resolveLocationFromCoordinates($latitude, $longitude);
                 }
 
-                $row->status = 1;
-                $row->entry_timestamp = now();
-                $row->latitude = $latitude;
-                $row->longitude = $longitude;
-                $row->location = $location;
-                $row->save();
-
-                /* member point calculation */
-                    $attendancePointCredit = $this->creditUserEventAttendancePoints($getMember, $getEvent, $generalSetting);
-                    $core_credited_points = $attendancePointCredit['attendance_points'];
-                /* member point calculation */
-
-                /* core point calculation */
-                    $core_id = $getMember->core_id;
-                    if($core_id > 0){
-                        $getCore = Core::where('id', '=', $core_id)->first();
-                        if($getCore){
-                            $fields2 = [
-                                'core_id'           => $core_id,
-                                'member_id'         => $member_id,
-                                'event_id'          => $event_id,
-                                'meeting_id'        => 0,
-                                'credited_points'   => $core_credited_points,
-                                'note'              => $core_credited_points . ' points credited for event attended of ' . $getMember->name,
-                            ];
-                            CorePoint::insert($fields2);
-
-                            $opening_core_point = (int) $getCore->points;
-                            $core_new_points = ($opening_core_point + $core_credited_points);
-                            Core::where('id', '=', $core_id)->update(['points' => $core_new_points]);
-                        }
-                    }
-
-                    if($attendancePointCredit['is_back_to_back_bonus']){
-                        $this->creditCoreBackToBackBonusPoints($member_id, $core_id, $event_id, $getMember->name);
-                    }
-                /* core point calculation */
+                $core_id = app(AttendancePoints::class)->checkIn($row, compact('latitude', 'longitude', 'location'), $generalSetting);
+                if ($core_id === null) {
+                    return redirect()->to(url()->current())->with('checkin_msg', 'Already checked in!');
+                }
 
                 // push notification send
                     $users = [];
@@ -255,113 +222,6 @@ class FrontController extends Controller
             return 'Latitude: ' . $latitude . ', Longitude: ' . $longitude;
         }
 
-        private function creditUserEventAttendancePoints($member, $event, $generalSetting)
-        {
-            if(!$member || !$event || !$generalSetting){
-                return [
-                    'credited_points' => 0,
-                    'attendance_points' => 0,
-                    'is_back_to_back_bonus' => false,
-                ];
-            }
-
-            $member_id = $member->id;
-            $event_id = $event->id;
-            $attendancePoint = (int) $generalSetting->individual_attn_point;
-            $backToBackCount = (int) $generalSetting->individual_backtoback_attn_count;
-            $backToBackPoint = (int) $generalSetting->individual_backtoback_attn_point;
-            $credited_points = $attendancePoint;
-            $isBackToBackAttendance = false;
-
-            if($backToBackCount > 1 && $backToBackPoint > 0){
-                $eventIds = Event::where(function($query) use ($event){
-                                    $query->where('event_date', '<', $event->event_date)
-                                        ->orWhere(function($query) use ($event){
-                                            $query->where('event_date', '=', $event->event_date)
-                                                ->where('id', '<=', $event->id);
-                                        });
-                                })
-                                ->orderBy('event_date', 'DESC')
-                                ->orderBy('id', 'DESC')
-                                ->pluck('id')
-                                ->toArray();
-
-                $attendedEventIds = UserRegEvent::where('userid', '=', $member_id)
-                                                ->whereIn('eventid', $eventIds)
-                                                ->where('status', '=', 1)
-                                                ->pluck('eventid')
-                                                ->toArray();
-
-                $attendedEventIds = array_flip($attendedEventIds);
-                $backToBackAttendanceStreak = 0;
-
-                foreach($eventIds as $eventId){
-                    if(!isset($attendedEventIds[$eventId])){
-                        break;
-                    }
-
-                    $backToBackAttendanceStreak++;
-                }
-
-                $isBackToBackAttendance = ($backToBackAttendanceStreak > 0 && $backToBackAttendanceStreak % $backToBackCount == 0);
-            } elseif($backToBackCount == 1 && $backToBackPoint > 0){
-                $isBackToBackAttendance = true;
-            }
-
-            if($isBackToBackAttendance){
-                $credited_points += $backToBackPoint;
-            }
-
-            $note = $credited_points . ' points credited for event attended';
-            if($isBackToBackAttendance){
-                $note = $credited_points . ' points credited for event attended with back to back attendance bonus';
-            }
-
-            UserPoint::insert([
-                'member_id'         => $member_id,
-                'event_id'          => $event_id,
-                'credited_points'   => $credited_points,
-                'note'              => $note,
-            ]);
-
-            User::where('id', '=', $member_id)->increment('points', $credited_points);
-
-            return [
-                'credited_points' => $credited_points,
-                'attendance_points' => $attendancePoint,
-                'is_back_to_back_bonus' => $isBackToBackAttendance,
-            ];
-        }
-
-        private function creditCoreBackToBackBonusPoints($member_id, $core_id, $event_id, $member_name = '')
-        {
-            $coreBonusPoint = 5;
-
-            if($core_id <= 0){
-                return false;
-            }
-
-            $getCore = Core::where('id', '=', $core_id)->first();
-            if(!$getCore){
-                return false;
-            }
-
-            $memberNameText = (($member_name != '') ? ' of ' . $member_name : '');
-
-            CorePoint::insert([
-                'core_id'           => $core_id,
-                'member_id'         => $member_id,
-                'event_id'          => $event_id,
-                'meeting_id'        => 0,
-                'credited_points'   => $coreBonusPoint,
-                'note'              => $coreBonusPoint . ' points credited for member back to back attendance bonus' . $memberNameText,
-            ]);
-
-            Core::where('id', '=', $core_id)->increment('points', $coreBonusPoint);
-
-            return true;
-        }
-    /* event checkin */
     /* back to back attendance bonus cron */
         public function backToBackAttendanceBonusCron(Request $request)
         {
@@ -390,7 +250,7 @@ class FrontController extends Controller
                 'credited' => [],
             ];
 
-            if(!$generalSetting || $backToBackCount <= 0 || $backToBackPoint <= 0){
+            if(!$generalSetting || $backToBackCount <= 0 || ($backToBackPoint <= 0 && $generalSetting->core_backtoback_attn_point <= 0)){
                 return response()->json([
                     'status' => false,
                     'message' => 'Back to back attendance bonus settings are not configured.',
@@ -418,66 +278,20 @@ class FrontController extends Controller
 
             $report['members_checked'] = count($memberIds);
 
-            foreach($memberIds as $memberId){
-                $attendedEvents = Event::select('events.id', 'events.title', 'events.event_date')
-                                        ->join('user_reg_events', 'user_reg_events.eventid', '=', 'events.id')
-                                        ->where('user_reg_events.userid', '=', $memberId)
-                                        ->where('user_reg_events.status', '=', 1)
-                                        ->groupBy('events.id', 'events.title', 'events.event_date')
-                                        ->orderBy('events.event_date', 'ASC')
-                                        ->orderBy('events.id', 'ASC')
-                                        ->get();
-
-                $backToBackAttendanceStreak = 0;
-
-                foreach($attendedEvents as $event){
-                    $backToBackAttendanceStreak++;
-
-                    if($backToBackAttendanceStreak % $backToBackCount != 0){
-                        continue;
-                    }
-
-                    $alreadyCredited = UserPoint::where('member_id', '=', $memberId)
-                                                ->where('event_id', '=', $event->id)
-                                                ->where('note', 'LIKE', '%back to back attendance bonus%')
-                                                ->exists();
-
-                    if($alreadyCredited){
+            $scoring = app(AttendancePoints::class);
+            foreach ($memberIds as $memberId) {
+                foreach ($scoring->backfill($memberId, $generalSetting) as $credit) {
+                    $points = $credit['credited_points'];
+                    $corePoints = $credit['core_bonus_points_credited'];
+                    if (!$points && !$corePoints) {
                         $report['bonus_skipped_count']++;
                         continue;
                     }
-
-                    $note = $backToBackPoint . ' points credited for back to back attendance bonus';
-
-                    UserPoint::insert([
-                        'member_id'         => $memberId,
-                        'event_id'          => $event->id,
-                        'credited_points'   => $backToBackPoint,
-                        'note'              => $note,
-                    ]);
-
-                    User::where('id', '=', $memberId)->increment('points', $backToBackPoint);
-
-                    $member = User::select('id', 'name', 'core_id')->where('id', '=', $memberId)->first();
-                    $coreBonusCredited = false;
-                    if($member){
-                        $coreBonusCredited = $this->creditCoreBackToBackBonusPoints($member->id, $member->core_id, $event->id, $member->name);
-                    }
-
-                    if($coreBonusCredited){
-                        $report['core_bonus_credited_count']++;
-                        $report['total_core_points_credited'] += 5;
-                    }
-
-                    $report['bonus_credited_count']++;
-                    $report['total_points_credited'] += $backToBackPoint;
-                    $report['credited'][] = [
-                        'member_id' => $memberId,
-                        'event_id' => $event->id,
-                        'event_title' => $event->title,
-                        'credited_points' => $backToBackPoint,
-                        'core_bonus_points_credited' => (($coreBonusCredited) ? 5 : 0),
-                    ];
+                    $report['bonus_credited_count'] += (int) ($points > 0);
+                    $report['core_bonus_credited_count'] += (int) ($corePoints > 0);
+                    $report['total_points_credited'] += $points;
+                    $report['total_core_points_credited'] += $corePoints;
+                    $report['credited'][] = $credit;
                 }
             }
 

@@ -669,9 +669,10 @@ class UserController extends Controller
         public function application_settings(Request $request){
             $postData = $request->all();
             $rules = [
-                'individual_attn_point'                     => 'required',
-                'individual_backtoback_attn_count'          => 'required',
-                'individual_backtoback_attn_point'          => 'required',
+                'individual_attn_point' => 'required|integer|min:0',
+                'individual_backtoback_attn_count' => 'required|integer|min:1',
+                'individual_backtoback_attn_point' => 'required|integer|min:0',
+                'core_backtoback_attn_point' => 'required|integer|min:0',
                 'individual_not_attn'                       => 'required',
                 'core_meeting_inbound_point'                => 'required',
                 'core_meeting_min_attn_percent'             => 'required',
@@ -683,6 +684,7 @@ class UserController extends Controller
                     'individual_attn_point'                         => $postData['individual_attn_point'],
                     'individual_backtoback_attn_count'              => $postData['individual_backtoback_attn_count'],
                     'individual_backtoback_attn_point'              => $postData['individual_backtoback_attn_point'],
+                    'core_backtoback_attn_point' => $postData['core_backtoback_attn_point'],
                     'individual_not_attn'                           => $postData['individual_not_attn'],
                     'core_meeting_inbound_point'                    => $postData['core_meeting_inbound_point'],
                     'core_meeting_min_attn_percent'                 => $postData['core_meeting_min_attn_percent'],

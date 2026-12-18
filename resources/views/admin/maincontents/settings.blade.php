@@ -446,6 +446,12 @@ $user_type = session('type');
                   </div>
                 </div>
                 <div class="row mb-3">
+                  <label for="core_backtoback_attn_point" class="col-md-4 col-lg-3 col-form-label">Core Back To Back Attendance Bonus Points</label>
+                  <div class="col-md-8 col-lg-9">
+                    <input type="number" min="0" name="core_backtoback_attn_point" class="form-control" id="core_backtoback_attn_point" value="{{ $setting->core_backtoback_attn_point }}" required>
+                  </div>
+                </div>
+                <div class="row mb-3">
                   <label for="individual_not_attn" class="col-md-4 col-lg-3 col-form-label">Individual Not Attendance</label>
                   <div class="col-md-8 col-lg-9">
                     <input type="text" name="individual_not_attn" class="form-control" id="individual_not_attn" value="<?=$setting->individual_not_attn?>" required>

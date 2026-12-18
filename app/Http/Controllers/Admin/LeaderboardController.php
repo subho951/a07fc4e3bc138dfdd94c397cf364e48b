@@ -10,6 +10,8 @@ use App\Models\GeneralSetting;
 use App\Models\User;
 use App\Models\Core;
 use App\Models\CoreMember;
+use App\Services\PointsWorkbook;
+use Illuminate\Support\Facades\DB;
 
 use Auth;
 use Session;
@@ -27,6 +29,37 @@ class LeaderboardController extends Controller
             'primary_key'       => 'id',
         );
     }
+    public function downloadPoints(PointsWorkbook $workbook)
+    {
+        $now = now();
+        [$members, $cores] = DB::transaction(function () {
+            $cores = Core::where('status', '!=', 3)->orderByDesc('points')->orderBy('name')
+                ->get(['id', 'name', 'status', 'points']);
+            $members = User::where('type', 1)->where('status', '!=', 3)->orderByDesc('points')->orderBy('name')
+                ->get(['id', 'name', 'core_id', 'status', 'points']);
+
+            return [$members, $cores];
+        });
+
+        $names = $cores->pluck('name', 'id');
+        $path = $workbook->create($now->format('d M Y, H:i:s T'), [
+            'Members' => $members->map(fn ($member) => [
+                (int) $member->id, (string) $member->name,
+                $member->core_id ? ($names[$member->core_id] ?? 'Unavailable') : 'No core',
+                $member->status == 1 ? 'Active' : 'Inactive', (int) $member->points,
+            ]),
+            'Cores' => $cores->map(fn ($core) => [
+                (int) $core->id, (string) $core->name,
+                $core->status == 1 ? 'Active' : 'Inactive', (int) $core->points,
+            ]),
+        ]);
+
+        return response()->download($path, 'points-report-'.$now->format('Y-m-d').'.xlsx', [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Cache-Control' => 'private, no-store',
+        ])->deleteFileAfterSend(true);
+    }
+
     /* core */
         public function core(){
             $data['module']                 = $this->data;

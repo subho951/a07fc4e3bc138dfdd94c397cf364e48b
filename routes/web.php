@@ -34,6 +34,7 @@ Route::get('cron/back-to-back-attendance-bonus', [FrontController::class, 'backT
         Route::match(['get','post'],'/changePassword/{id}', 'UserController@changePassword');
         Route::group(['middleware' => ['admin']], function(){
             Route::get('dashboard', 'UserController@dashboard');
+            Route::get('dashboard/points.xlsx', 'LeaderboardController@downloadPoints')->name('admin.points.download');
             Route::get('dashboard-filter', 'UserController@dashboardFilter');
             Route::get('logout', 'UserController@logout');
             Route::get('email-logs', 'UserController@emailLogs');

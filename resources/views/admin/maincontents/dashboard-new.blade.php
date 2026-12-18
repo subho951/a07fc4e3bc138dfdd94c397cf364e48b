@@ -5,7 +5,12 @@
    }
 </style>
 <div class="pagetitle">
-   <h1><?= $page_header ?></h1>
+   <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+      <h1><?= $page_header ?></h1>
+      <a href="{{ route('admin.points.download') }}" class="btn btn-success btn-sm text-white">
+         <i class="bi bi-file-earmark-excel me-1" aria-hidden="true"></i> Download Points Report (Excel)
+      </a>
+   </div>
    <nav>
       <ol class="breadcrumb">
          <li class="breadcrumb-item"><a href="<?= url('admin/dashboard') ?>">Home</a></li>
